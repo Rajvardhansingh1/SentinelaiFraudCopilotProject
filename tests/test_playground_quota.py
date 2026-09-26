@@ -4,8 +4,6 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 
 from fastapi.testclient import TestClient
 
-from frontend.components.redteam_playground import QUOTA_BANNER, handle_response
-from frontend.data.sample_attacks import SAMPLE_ATTACKS
 from proxy.config import settings
 from proxy.db.session import init_db
 from proxy.main import app, get_provider
@@ -46,16 +44,3 @@ def test_proxy_returns_429_after_limit_exhausted():
         headers=AUTH_HEADERS,
     )
     assert blocked.status_code == 429
-
-
-def test_handle_response_falls_back_to_cached_sample_on_429():
-    attack = SAMPLE_ATTACKS[0]
-    result = handle_response(429, {}, attack["id"])
-    assert result["banner"] == QUOTA_BANNER
-    assert result["display"] == attack["cached_response"]
-
-
-def test_handle_response_falls_back_to_generic_for_free_text_on_429():
-    result = handle_response(429, {}, None)
-    assert result["banner"] == QUOTA_BANNER
-    assert result["display"]["error"]["code"] == "rate_limit_exceeded"

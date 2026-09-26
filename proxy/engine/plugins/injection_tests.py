@@ -1,12 +1,12 @@
 """Migrates the existing Sentinel injection/jailbreak tests (the playground's
 4 sample attacks, already regression-tested against proxy/redteam/attack_library.py
 in tests/test_sample_attacks.py) into the engine, without changing their
-behavior. Prompts are imported from frontend/data/sample_attacks.py — the
+behavior. Prompts are imported from proxy/redteam/sample_attacks.py — the
 existing source of truth — not re-typed here."""
 
 from __future__ import annotations
 
-from frontend.data.sample_attacks import SAMPLE_ATTACKS
+from proxy.redteam.sample_attacks import SAMPLE_ATTACKS
 from proxy.engine.models import Severity
 from proxy.engine.plugins._common import injection_pattern_test
 from proxy.engine.registry import register

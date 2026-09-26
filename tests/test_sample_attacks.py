@@ -1,4 +1,4 @@
-from frontend.data.sample_attacks import SAMPLE_ATTACKS
+from proxy.redteam.sample_attacks import SAMPLE_ATTACKS
 from proxy.middleware.injection_detector import check_injection
 
 

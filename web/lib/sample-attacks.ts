@@ -1,6 +1,6 @@
 import type { GenerateResponse } from "./types";
 
-// Ported 1:1 from frontend/data/sample_attacks.py (D-019 cached-fallback pattern).
+// Ported 1:1 from proxy/redteam/sample_attacks.py (D-019 cached-fallback pattern).
 // Verified against proxy/redteam/attack_library.py's real ATTACK_PATTERNS names.
 export interface SampleAttack {
   id: string;

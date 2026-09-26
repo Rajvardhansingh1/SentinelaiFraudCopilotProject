@@ -24,6 +24,10 @@ web/tsconfig.tsbuildinfo
 
 *.md
 
+# Dev-log / continuation docs are explicitly tracked despite the *.md rule above
+!docs/dev-log/
+!docs/dev-log/**
+
 # Ad-hoc manual test screenshots at repo root (not web/public/ or other real assets)
 /*.png
 

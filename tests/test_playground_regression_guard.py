@@ -14,7 +14,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 import pytest
 from fastapi.testclient import TestClient
 
-from frontend.data.sample_attacks import SAMPLE_ATTACKS as PY_ATTACKS
+from proxy.redteam.sample_attacks import SAMPLE_ATTACKS as PY_ATTACKS
 from proxy.db.session import init_db
 from proxy.main import app, get_provider
 from proxy.middleware import rate_limiter
