@@ -1,56 +1,66 @@
-# SentinelAI + Fraud Copilot
+# SentinelAI
 
-A reusable LLM guardrail/evaluation platform powering a multi-agent expense/invoice fraud-detection copilot.
+A reusable, domain-agnostic guardrail and evaluation proxy for LLM applications, plus an agent security testing platform: red-team your own detector, track findings, get structured remediation guidance, and re-test against a baseline before you ship a change.
 
-## What this project demonstrates
+**Live demo:** https://sentinelai-fraud-copilot-project.vercel.app
 
-This project combines two engineering problems:
+## What it does
 
-**SentinelAI**
-- FastAPI LLM proxy
-- prompt-injection/jailbreak detection
-- PII and secret scanning
-- structured-output validation
-- hallucination scoring
-- grounding
-- token/cost/latency tracking
-- rate limiting
-- evaluation logging
-- red-team playground
+Every LLM call your application makes routes through SentinelAI first. The proxy:
 
-**Fraud Copilot**
-- OCR-based receipt/invoice extraction
-- image tamper forensics
-- configurable expense-policy checking
-- grounded audit-report generation
-- LangGraph orchestration
-- human-in-the-loop review
+1. Runs an injection/jailbreak detector against a built-in attack library, scans for PII and secrets (Presidio + regex), validates structured output against your schema (one retry on failure), and rate-limits per authenticated user — all before the request reaches Groq, Gemini, or whichever provider you've configured.
+2. Scores responses for grounding and hallucination against your own reference data and logs them for the Eval Dashboard. If something slips through, it surfaces as a **Finding** with a structured Observed / Analysis / Recommendation writeup, not just a raw error.
+3. Never auto-fixes, auto-approves, or auto-deploys anything. SentinelAI recommends; a human decides.
 
-The important architecture rule is simple:
+Everything above is project-scoped: sign up, create a project, and every test run, finding, baseline, and report belongs to that project — cross-project data is isolated (see `docs/FINDINGS.md`, `docs/REGRESSION.md`).
 
-> Fraud Copilot agents never call an LLM provider directly. Every LLM call goes through SentinelAI.
+## Architecture
 
-OCR and OpenCV forensics are local processing steps and therefore do not go through the LLM proxy.
+```text
+┌─────────────────────┐
+│   web/ (Next.js)     │  landing / auth / playground / findings /
+│                      │  remediation / regression / monitoring /
+│                      │  agent security / reports / dashboard
+└──────────┬───────────┘
+           │ REST (JWT auth)
+┌──────────▼───────────┐      ┌────────────────────┐
+│  proxy/ (FastAPI)     │      │  gateway/ (FastAPI)  │
+│  injection detector   │      │  stateless request/  │
+│  PII/secret scanner   │      │  response inspection, │
+│  schema validation    │      │  server-side policy,  │
+│  rate limiting        │      │  provider routing     │
+│  grounding/halluc.     │      └──────────┬───────────┘
+│  findings/remediation │                 │
+│  reports/monitoring   │                 │
+└──────────┬───────────┘                 │
+           │                              │
+           └──────────────┬───────────────┘
+                          │
+                  Groq / Gemini
+```
 
-## Demo concept
+- `proxy/` — the core guardrail proxy: auth, projects, the security-test engine, findings, remediation, regression baselines, reporting, monitoring, agent-security policy, and the eval/grounding layer. This is what `docs/*.md` (one file per subsystem) documents in detail.
+- `gateway/` — a separate, stateless runtime-inspection service (request → policy → provider → response → policy → decision), authenticated with its own shared-secret key. See `docs/GATEWAY.md`.
+- `web/` — the Next.js frontend for all of the above.
+- `scripts/sentinel_ci.py` — a CLI for running SentinelAI's security tests from a terminal or CI pipeline, against a one-off bootstrap or a persistent project API key. See `docs/CI_CD.md`.
+- `tests/` — the Python test suite (pytest) covering `proxy/` and `gateway/`.
+- `deploy/` — Render (`render.yaml`) and Hugging Face Space deployment config.
+- `docs/` — one Markdown file per subsystem (Findings, Regression, Reports, Monitoring, Agent Security, Gateway, CI/CD, Security Engine); `docs/dev-log/` holds the project's own development-continuation memory (spec, decisions, state, progress log) used across Claude Code sessions — not required reading to use or run the project.
 
-A visitor can either:
+## Running it locally
 
-1. Submit adversarial prompts in the red-team playground and see SentinelAI evaluate them.
-2. Upload/select a receipt and watch extraction → forensics → policy check → report generation.
-
-A sample receipt can contain hidden adversarial text inside the image to demonstrate why OCR output must also be treated as untrusted input.
-
-The final fraud/no-fraud result is never automatically applied. A human reviewer must approve or reject it.
-
-## Running it
-
-**Fraud Copilot is currently paused** — this project is focused on expanding SentinelAI
-(the platform layer) on its own. `agents/api.py` (Fraud Copilot's backend) is not part
-of the normal run flow; its code stays on disk. One backend service, one frontend.
+Two services: the SentinelAI proxy (Python/FastAPI) and the Next.js frontend. The `gateway/` service is optional — only needed if you're testing the separate runtime-inspection path.
 
 ```bash
-# 1. Python deps (repo root)
+# 0. Clone and enter the repo
+git clone https://github.com/Rajvardhansingh1/SentinelaiFraudCopilotProject.git
+cd SentinelaiFraudCopilotProject
+```
+
+You do **not** need to rename the repo, its folder, or the GitHub URL for anything below to work — every command here is relative to whatever directory `git clone` creates. Renaming is purely cosmetic if you want the folder/URL to read "SentinelAI" instead of the original project name; nothing in the code or scripts depends on the repo's name.
+
+```bash
+# 1. Python dependencies
 python -m venv .venv
 .venv\Scripts\activate          # Windows; source .venv/bin/activate on Linux/Mac
 pip install -r requirements.txt
@@ -59,105 +69,66 @@ pip install -r requirements.txt
 copy .env.example .env          # cp on Linux/Mac
 # edit .env — at minimum set GROQ_API_KEY
 
-# 3. Start SentinelAI proxy (terminal 1)
+# 3. Start the SentinelAI proxy (terminal 1)
 .venv\Scripts\python -m uvicorn proxy.main:app --port 8000
 
-# 4. Start the Next.js frontend (terminal 2)
+# 4. Start the frontend (terminal 2)
 cd web
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3000` — redirects to `/playground`, which (per Phase 2's auth work) redirects to `/login` if you're not signed in yet. Sign up/log in, then you land on the Red-Team Playground. Sidebar nav covers Playground / Eval Dashboard. `/review` (Receipt Review) still exists on disk but shows a paused notice and isn't linked from the sidebar.
+Open `http://localhost:3000`. It redirects to `/playground`, which redirects to `/login` if you're not signed in yet — sign up, create a project, and you're in.
 
-`web/.env.local` (copy from `.env.local.example`) points the frontend at the proxy:
+`web/.env.local` (copy from `web/.env.local.example`) points the frontend at the proxy:
 ```
 NEXT_PUBLIC_PROXY_BASE_URL=http://localhost:8000
 ```
 
-**The old Streamlit UI (`frontend/`) is retired** (D-038) — kept on disk, not deleted, but no longer the recommended way to run this. If you need it: `.venv\Scripts\python -m streamlit run frontend\app.py` (must use `python -m streamlit`, not bare `streamlit`, or the absolute imports break).
+### CLI
 
-## Architecture
+`scripts/sentinel_ci.py` runs the security-test suite from a terminal against a running proxy — no browser needed:
 
-```text
-                    ┌──────────────────────────┐
-                    │   Next.js UI (web/)       │
-                    │ playground / review /     │
-                    │ dashboard                 │
-                    └──────────┬───────────────┘
-                               │
-                 ┌─────────────┴──────────────┐
-                 │                            │
-          Red-team prompt              Fraud Copilot
-                 │                     LangGraph agents
-                 │                            │
-                 └─────────────┬──────────────┘
-                               │ LLM calls only
-                     ┌─────────▼─────────┐
-                     │ SentinelAI Proxy  │
-                     │ FastAPI           │
-                     ├───────────────────┤
-                     │ Injection         │
-                     │ PII/secrets      │
-                     │ Schema validation │
-                     │ Rate limiting     │
-                     │ LLM provider      │
-                     │ Hallucination     │
-                     │ Logging           │
-                     └─────────┬─────────┘
-                               │
-                         Groq / Gemini
+```bash
+# One-off bootstrap (no existing account/project needed)
+.venv\Scripts\python -m scripts.sentinel_ci --target http://localhost:8000
+
+# Persistent project API key (for CI pipelines)
+.venv\Scripts\python -m scripts.sentinel_ci --target http://localhost:8000 --api-key <key> --project-id <id>
 ```
 
-Local-only processing:
+See `docs/CI_CD.md` and `.github/workflows/security-tests.yml` for the CI-pipeline version of this.
 
-```text
-Receipt image
-   ├── PaddleOCR/RapidOCR ──> raw OCR text ──> SentinelAI for LLM structuring
-   └── OpenCV + EXIF ───────> forensic evidence
+### Optional: the gateway service
+
+```bash
+.venv\Scripts\python -m uvicorn gateway.main:app --port 8002
 ```
 
-## Build phases
-
-1. Core SentinelAI proxy — done
-2. Evaluation layer — done
-3. Red-team playground — done (Streamlit, retired) / rebuilt in `web/`
-4. Fraud agents — done
-5. Synthetic dataset — done
-6. Review UI + evaluation dashboard — done (Streamlit, retired) / rebuilt in `web/`
-7. Deployment + hardening — code/config done, not yet live-deployed
-8. Frontend rewrite (Streamlit → Next.js) — done, `web/` is now the active UI
+Requires `GATEWAY_API_KEY` set in `.env` (any string in local dev; a real generated secret in production — see `docs/GATEWAY.md`).
 
 ## Stack
 
-- Python, FastAPI + Uvicorn, Pydantic
-- LangChain + LangGraph
-- Groq (primary) / Gemini (fallback)
-- Chroma (grounding)
-- Microsoft Presidio + regex (PII/secrets)
-- RapidOCR (OCR)
-- OpenCV + Pillow + exifread (forensics)
-- SQLAlchemy + SQLite
-- Next.js 14 + TypeScript + Tailwind + shadcn/ui + Recharts (`web/`)
-- Pandas + NumPy, Pytest, Vitest
-- GitHub Actions
+- Python, FastAPI + Uvicorn, Pydantic, SQLAlchemy (SQLite locally, Postgres/Supabase in production)
+- Groq (primary) / Gemini (fallback) LLM providers
+- Chroma (grounding), Microsoft Presidio + regex (PII/secrets)
+- JWT auth, bcrypt
+- Next.js 14, TypeScript, Tailwind, three.js/@react-three/fiber (landing page)
+- Pytest, Vitest, Playwright, GitHub Actions
+
+## Tests
+
+```bash
+pytest                                  # backend, repo root
+cd web && npx tsc --noEmit && npx vitest run && npx playwright test
+```
+
+## Project documentation
+
+Each subsystem has its own doc under `docs/`: `FINDINGS.md`, `REGRESSION.md`, `REPORTS.md`, `MONITORING.md`, `AGENT_SECURITY.md`, `GATEWAY.md`, `CI_CD.md`, `SECURITY_ENGINE.md`, `SECURITY_DASHBOARD.md`, `SUPABASE.md`.
+
+`docs/dev-log/` holds this project's own spec-driven-development memory (`spec_V3.md`, `decision.md`, `state.md`, `progress_log.md`, `testing.md`) plus the original project brief — useful for resuming development across sessions, not required to run or use SentinelAI.
 
 ## Data policy
 
-The evaluation dataset is synthetic/lightly templated. It contains genuine-looking and intentionally tampered receipts/invoices with labels. Real company/client data is not part of the project.
-
-## Project memory
-
-| File | Purpose |
-|---|---|
-| `CLAUDE.md` | Agent operating rules and development workflow |
-| `spec.md` | Full spec-driven requirements and phase gates |
-| `decision.md` | Durable decisions, conflicts, and open decisions |
-| `state.md` | Current continuation state |
-| `progress_log.md` | Chronological development history |
-| `testing.md` | Test strategy and quality gates |
-| `project_explanation.md` | Detailed architecture and design explanation |
-
-## Current status
-
-All 7 original phases implemented and tested (126 Python tests passing). Frontend rewritten from Streamlit to Next.js (`web/`) — active UI. Not yet deployed live anywhere (Render/HF Spaces/Vercel accounts still needed). **Fraud Copilot is paused** (D-040) — active work is expanding SentinelAI itself (see `phase_dev_upgrade.md`). See `state.md` for the exact continuation point and open items.
+No real client/company data is used anywhere in this project. Secrets live only in environment variables (`.env`, `.env.local`, or your deployment platform's secret store) and are never committed.
