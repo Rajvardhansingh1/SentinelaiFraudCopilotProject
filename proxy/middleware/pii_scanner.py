@@ -1,3 +1,4 @@
+import os
 import re
 
 from proxy.schemas import PIIResult
@@ -10,8 +11,14 @@ PATTERNS: dict[str, re.Pattern] = {
 }
 
 # D-016/OD-010: Presidio adds NER-based detection on top of the regex patterns
-# above. Optional — falls back to regex-only if the model isn't installed
-# (spaCy `en_core_web_lg` must be downloaded separately: `python -m spacy download en_core_web_lg`).
+# above. Optional — falls back to regex-only if the model isn't installed.
+#
+# D-061: the spaCy model is `en_core_web_sm` by default (installed from
+# requirements.txt), overridable with PII_SPACY_MODEL. Presidio's own default,
+# `en_core_web_lg`, is a 400 MB download that Presidio fetches at runtime when
+# it's missing; loading it exceeded Render's 512 MB instance and OOM-killed the
+# proxy on the first /v1/generate. A model that isn't installed is never
+# downloaded here: the scanner falls back to regex-only instead.
 #
 # D-054 bug fix: Presidio's default recognizer set includes broad, non-PII
 # "context" entity types — LOCATION (country/city names, e.g. "France"),
@@ -43,6 +50,8 @@ _PRESIDIO_PII_ENTITY_TYPES = {
     "in_pan",
 }
 
+_SPACY_MODEL = os.getenv("PII_SPACY_MODEL", "en_core_web_sm")
+
 _presidio_analyzer = None
 _presidio_checked = False
 
@@ -53,9 +62,20 @@ def _get_presidio_analyzer():
         return _presidio_analyzer
     _presidio_checked = True
     try:
-        from presidio_analyzer import AnalyzerEngine
+        import spacy.util
 
-        _presidio_analyzer = AnalyzerEngine()
+        if not spacy.util.is_package(_SPACY_MODEL):
+            return None  # D-061: never let Presidio download a model at runtime
+        from presidio_analyzer import AnalyzerEngine
+        from presidio_analyzer.nlp_engine import NlpEngineProvider
+
+        nlp_engine = NlpEngineProvider(
+            nlp_configuration={
+                "nlp_engine_name": "spacy",
+                "models": [{"lang_code": "en", "model_name": _SPACY_MODEL}],
+            }
+        ).create_engine()
+        _presidio_analyzer = AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=["en"])
     except Exception:
         _presidio_analyzer = None
     return _presidio_analyzer

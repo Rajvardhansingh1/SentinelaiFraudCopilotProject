@@ -1066,6 +1066,22 @@ Real bugs found via the user's own live run (not synthetic tests), all violating
 
 **Consequence:** 8 new backend tests (`tests/test_project_context.py`). Full backend suite: 366 passed, 3 skipped, 0 failed. Frontend: `tsc` clean, production build succeeds (18 routes), and the live Playwright e2e journey (`full-journey.spec.ts`) now also exercises `/remediation` and `/projects/settings` against a real running proxy — all passing.
 
+## D-061 — Presidio uses `en_core_web_sm`, installed at build time; no runtime model download
+
+**Date:** 2026-12-06
+**Status:** Accepted
+
+**Context:** On Render's free instance (512 MB), every `/v1/generate` crashed the proxy. `AnalyzerEngine()` with no arguments asks for spaCy `en_core_web_lg`; since it was never installed, Presidio downloaded it at request time (400.7 MB wheel, ~20 s) and loading it pushed the process past 512 MB. Render logged `oomKilled`, the browser saw "Failed to fetch", and the next restart repeated the download.
+
+**Decision:**
+- `proxy/middleware/pii_scanner.py` builds the analyzer with `NlpEngineProvider` on `en_core_web_sm` (override: `PII_SPACY_MODEL`).
+- It checks `spacy.util.is_package()` first and falls back to regex-only (the existing D-016 fallback) when the model is absent, so a model is never downloaded at runtime.
+- `requirements.txt` pins the `en_core_web_sm` 3.8.0 wheel so the build installs it.
+
+**Rejected:** a paid Render plan with more memory (cost, and the runtime download would still happen on every cold start); regex-only with Presidio removed (loses NER detection of names and other entities).
+
+**Consequence:** NER recall for PERSON and similar entities is somewhat lower with the small model; regex detection of email/phone/card/API keys is unchanged. Proxy memory stays within the free instance.
+
 ---
 
 When an open decision is resolved:
